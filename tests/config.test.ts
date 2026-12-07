@@ -26,6 +26,7 @@ test("modeActive: unset key follows the default (no pinning)", () => {
 	assert.equal(modeActive(undefined, "qwen3.8-27b-single"), true);
 	assert.equal(modeActive(undefined, "swift-1.5-qwen3.8-27b"), true);
 	assert.equal(modeActive(undefined, "daisyrose-27b"), true);
+	assert.equal(modeActive(undefined, "qwen4-35b-a3b"), true);
 	assert.equal(modeActive(undefined, "claude-opus-4"), false);
 	assert.equal(modeActive(undefined, undefined), false);
 });
@@ -35,6 +36,7 @@ test("modeActive: explicit modes override the default", () => {
 	assert.equal(modeActive("always", undefined), true);
 	assert.equal(modeActive("disabled", "qwen3.8-27b"), false);
 	assert.equal(modeActive("qwen38-only", "qwen3.8-27b"), true);
+	assert.equal(modeActive("qwen38-only", "qwen4-35b-a3b"), true);
 	assert.equal(modeActive("qwen38-only", "gpt-5"), false);
 });
 
@@ -46,6 +48,10 @@ test("isQwenModel: substring match, case-insensitive", () => {
 	assert.equal(isQwenModel("daisyrose-27b"), true); // known Qwen3.8 finetune
 	assert.equal(isQwenModel("DaisyRose-27B-UD"), true); // case-insensitive substring
 	assert.equal(isQwenModel("/mnt/models/daisyrose-27b-gguf"), true);
+	assert.equal(isQwenModel("qwen4-35b-a3b"), true); // covered Qwen4 model
+	assert.equal(isQwenModel("Qwen4-35B-A3B-Instruct-2507"), true); // case-insensitive substring
+	assert.equal(isQwenModel("/mnt/models/qwen4-35b-a3b-gguf"), true);
+	assert.equal(isQwenModel("qwen4-72b"), false); // only 35b-a3b is covered
 	assert.equal(isQwenModel(""), false);
 	assert.equal(isQwenModel(undefined), false);
 });

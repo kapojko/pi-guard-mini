@@ -15,8 +15,12 @@ export const AGENT_DIR = join(homedir(), ".pi", "agent");
 export const CONFIG_PATH = join(AGENT_DIR, "guard-mini.json");
 
 export const QWEN_MATCH = "qwen3.8";
-/** Extra model ids (finetunes) accepted as Qwen3.8-family regardless of their base name. */
-export const EXTRA_MODEL_MATCHES = ["daisyrose-27b"];
+/**
+ * Extra model id substrings accepted regardless of their base name: known
+ * Qwen3.8-family finetunes (daisyrose-27b) and other Qwen models verified
+ * to exhibit the guarded behavior (qwen4-35b-a3b).
+ */
+export const EXTRA_MODEL_MATCHES = ["daisyrose-27b", "qwen4-35b-a3b"];
 export const MODES = ["always", "qwen38-only", "disabled"] as const;
 export const ENFORCEMENTS = ["gentle", "hard"] as const;
 
@@ -44,8 +48,9 @@ export function resolveEnforcement(value: Enforcement | undefined): Enforcement 
 }
 
 /**
- * True when the model id belongs to the Qwen3.8 family (e.g. qwen3.8-27b,
- * swift-1.5-qwen3.8-27b) or is a known finetune of it (e.g. daisyrose-27b).
+ * True when the model id belongs to the covered Qwen family (e.g.
+ * qwen3.8-27b, swift-1.5-qwen3.8-27b) or is a known covered id (e.g.
+ * daisyrose-27b, qwen4-35b-a3b).
  */
 export function isQwenModel(modelId: string | undefined): boolean {
 	const id = (modelId ?? "").toLowerCase();
