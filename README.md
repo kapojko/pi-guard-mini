@@ -62,9 +62,10 @@ pi -e ./extensions/guard-mini/index.ts
 ```
 
 The session bypass is stored as a session entry (survives `/resume`), never
-in the config file; other sessions are unaffected. While active, the
-footer seal flag shows `seal*` (e.g. `prompt+think+seal*` / `all` becomes
-`prompt+think+seal*`), and `/guard` status annotates the seal mode/state.
+in the config file; other sessions are unaffected. While active, the footer
+shield turns yellow and the seal flag is marked with an asterisk
+(`seal*`; `all` becomes `prompt+think+seal*`), and `/guard` status
+annotates the seal mode/state.
 
 
 ## Configuration
@@ -173,8 +174,8 @@ archives plus synthetic grounding/role-marker/near-miss cases.
    `awaiting-push` (footer + `/guard`); a following edit/write or
    `git commit` is refused with the seal reason; one `git push` passes →
    `pushed`; further mutations refused; `/guard unseal` clears.
-4. `/guard unseal-session` in a sealed session lifts the seal and shows
-   `seal*` in the footer; edits/commits pass and re-seal does not happen;
+4. `/guard unseal-session` in a sealed session lifts the seal and shows a
+   yellow shield + `seal*` (or `prompt+think+seal*` instead of `all`) in the footer; edits/commits pass and re-seal does not happen;
    `/guard seal-session` restores enforcement; after `/resume` the bypass
    (or its absence) is restored from the session entries.
 5. Prompt section: ask the model to quote its guard-mini system-prompt
