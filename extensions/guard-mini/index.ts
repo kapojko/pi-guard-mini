@@ -28,6 +28,13 @@
  *                          — set a feature mode (selection dialog).
  *   /guard enforcement     — set enforcement (selection dialog).
  *   /guard unseal          — lift the git seal.
+ *   /guard unseal-session  — session-local seal bypass: disables the seal
+ *                            for this session only (no config change, other
+ *                            sessions unaffected); also lifts an active seal.
+ *   /guard seal-session    — restore default sealing behaviour for the
+ *                            session. The bypass survives /resume via a
+ *                            session entry (like the seal state), never via
+ *                            the config file.
  *
  * Defaults live in config.ts and are resolved at use time; the config file
  * only ever holds keys the user set explicitly via /guard.
@@ -128,8 +135,14 @@ export default function guardMini(pi: ExtensionAPI): void {
 	let scanned = new Map<string, GuardMatch[]>();
 	let lastGenuinePrompt: string | undefined;
 	let seal: SealState = "unsealed";
+	/** Session-local seal bypass (not persisted in config); lifted by /guard seal-session. */
+	let sessionUnsealed = false;
 	let pendingCommits = new Map<string, boolean>(); // toolCallId -> command also contained a push
 	let pendingPushId: string | null = null;
+
+	/** Seal feature gate: configured mode AND no session-local bypass. */
+	const sealActive = (modelId: string | undefined): boolean =>
+		modeActive(config.sealMode, modelId) && !sessionUnsealed;
 
 	// ── incident log ──
 
@@ -171,7 +184,9 @@ export default function guardMini(pi: ExtensionAPI): void {
 		const flags = [
 			modeActive(config.promptMode, modelId) && "prompt",
 			modeActive(config.thinkingMode, modelId) && "think",
-			modeActive(config.sealMode, modelId) && "seal",
+			// `*` marks the session-local bypass: the seal feature is
+			// configured active for this model but disabled for this session.
+			modeActive(config.sealMode, modelId) && (sessionUnsealed ? "seal*" : "seal"),
 		].filter(Boolean);
 		// Effectively off (no feature active for this model): write nothing.
 		if (flags.length === 0) {
@@ -310,12 +325,16 @@ export default function guardMini(pi: ExtensionAPI): void {
 		pendingPushId = null;
 		lastGenuinePrompt = undefined;
 		seal = "unsealed";
+		sessionUnsealed = false;
 		for (const entry of ctx.sessionManager.getEntries()) {
 			if (entry.type === "custom" && entry.customType === "guard-mini-seal") {
 				const state = (entry.data as { state?: string } | undefined)?.state;
 				if (state === "unsealed" || state === "awaiting-push" || state === "pushed") {
 					seal = state;
 				}
+			} else if (entry.type === "custom" && entry.customType === "guard-mini-session-unseal") {
+				// Last toggle wins (entries are appended in order).
+				sessionUnsealed = (entry.data as { on?: boolean } | undefined)?.on === true;
 			}
 		}
 		updateStatus(ctx);
@@ -352,7 +371,7 @@ export default function guardMini(pi: ExtensionAPI): void {
 		const sessionId = ctx.sessionManager.getSessionId();
 
 		// ── git seal ──
-		if (modeActive(config.sealMode, modelId)) {
+		if (sealActive(modelId)) {
 			if (isFileMutationTool(event.toolName)) {
 				if (seal !== "unsealed") {
 					ctx.ui.notify(`guard-mini: ${event.toolName} refused — git seal active (${seal}); /guard unseal to lift`, "error");
@@ -426,7 +445,7 @@ export default function guardMini(pi: ExtensionAPI): void {
 	});
 
 	pi.on("tool_result", async (event, ctx) => {
-		if (!modeActive(config.sealMode, ctx.model?.id)) return;
+		if (!sealActive(ctx.model?.id)) return;
 		if (pendingCommits.has(event.toolCallId)) {
 			const includesPush = pendingCommits.get(event.toolCallId) ?? false;
 			pendingCommits.delete(event.toolCallId);
@@ -491,6 +510,15 @@ export default function guardMini(pi: ExtensionAPI): void {
 		return new Text(theme.fg("warning", content), options.outputPad, 0);
 	});
 
+	pi.registerEntryRenderer("guard-mini-session-unseal", (entry, _options, theme) => {
+		const data = entry.data as { on?: boolean } | undefined;
+		return new Text(
+			theme.fg("dim", `guard-mini session seal: ${data?.on ? "bypassed for this session" : "default restored"}`),
+			0,
+			0,
+		);
+	});
+
 	pi.registerEntryRenderer("guard-mini-seal", (entry, _options, theme) => {
 		const data = entry.data as { state?: string; reason?: string } | undefined;
 		return new Text(
@@ -508,10 +536,12 @@ export default function guardMini(pi: ExtensionAPI): void {
 		{ value: "seal", label: "seal", description: "Git seal mode (always | qwen38-only | disabled)" },
 		{ value: "enforcement", label: "enforcement", description: "Enforcement: gentle | hard" },
 		{ value: "unseal", label: "unseal", description: "Lift the git seal" },
+		{ value: "unseal-session", label: "unseal-session", description: "Disable the seal for this session only (no config change)" },
+		{ value: "seal-session", label: "seal-session", description: "Restore default sealing behaviour for this session" },
 	];
 
 	pi.registerCommand("guard", {
-		description: "guard-mini: /guard shows status; /guard prompt|thinking|seal|enforcement opens a menu; /guard unseal lifts the seal",
+		description: "guard-mini: /guard shows status; /guard prompt|thinking|seal|enforcement opens a menu; /guard unseal lifts the seal; /guard unseal-session|seal-session toggles a session-local seal bypass",
 		getArgumentCompletions: (argumentText) => {
 			const text = argumentText.trimStart().toLowerCase();
 			// No sub-subcommands: values are picked from selection menus,
@@ -532,6 +562,44 @@ export default function guardMini(pi: ExtensionAPI): void {
 				await setSeal(ctx, "unsealed", "manual /guard unseal");
 				return;
 			}
+
+			if (sub === "unseal-session" || sub === "seal-session") {
+				const enable = sub === "unseal-session";
+				if (enable === sessionUnsealed) {
+					ctx.ui.notify(
+					enable
+						? "guard-mini: session seal already bypassed (restore with /guard seal-session)."
+						: "guard-mini: session seal already at default (no session override).",
+					"info",
+				);
+				return;
+			}
+			sessionUnsealed = enable;
+			pi.appendEntry("guard-mini-session-unseal", { on: enable, at: new Date().toISOString() });
+			await appendIncident({
+				ts: new Date().toISOString(),
+				feature: "seal",
+				session: ctx.sessionManager.getSessionId(),
+				model: ctx.model?.id ?? "",
+				epoch,
+				action: enable ? "seal:session-unsealed" : "seal:session-restored",
+				enforcement: resolveEnforcement(config.enforcement),
+				detail: enable ? "manual /guard unseal-session" : "manual /guard seal-session",
+			});
+			// Enabling the bypass also lifts an active seal so the session
+			// starts clean; restoring later re-seals on the next commit.
+			if (enable && seal !== "unsealed") {
+				await setSeal(ctx, "unsealed", "session unseal bypass enabled");
+			}
+			updateStatus(ctx); // setSeal also refreshes; harmless if doubled
+			ctx.ui.notify(
+				enable
+					? "guard-mini: seal bypassed for this session only (config unchanged; restore with /guard seal-session)."
+					: "guard-mini: default sealing behaviour restored for this session.",
+				enable ? "warning" : "info",
+			);
+			return;
+		}
 
 			if (sub === "prompt" || sub === "thinking" || sub === "seal") {
 				const key = sub === "prompt" ? "promptMode" : sub === "thinking" ? "thinkingMode" : "sealMode";
@@ -563,7 +631,7 @@ export default function guardMini(pi: ExtensionAPI): void {
 
 			if (sub !== undefined) {
 				ctx.ui.notify(
-					"guard-mini: usage: /guard [prompt|thinking|seal|enforcement] | /guard unseal (values are picked from menus)",
+					"guard-mini: usage: /guard [prompt|thinking|seal|enforcement] | /guard unseal | /guard unseal-session | /guard seal-session (values are picked from menus)",
 					"error",
 				);
 				return;
@@ -580,9 +648,9 @@ export default function guardMini(pi: ExtensionAPI): void {
 					`model: ${modelId}${isQwenModel(modelId) ? " (qwen family)" : ""}`,
 					`prompt: ${modeLine(config.promptMode)}`,
 					`thinking: ${modeLine(config.thinkingMode)}`,
-					`seal: ${modeLine(config.sealMode)}`,
+					`seal: ${modeLine(config.sealMode)}${sessionUnsealed ? " [session bypassed: /guard seal-session]" : ""}`,
 					`enforcement: ${config.enforcement ?? "gentle"}${config.enforcement === undefined ? " (default)" : ""}`,
-					`seal state: ${seal}`,
+					`seal state: ${seal}${sessionUnsealed ? " (bypassed for this session)" : ""}`,
 					`detections this session — ${countText}`,
 				].join("\n"),
 				"info",

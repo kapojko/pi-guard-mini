@@ -1,8 +1,10 @@
 {
 	"name": "pi-guard-mini",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Pi extension: hallucinated-instruction guard (thinking detector + steering) and git commit/push seal for the pi coding agent",
-	"keywords": ["pi-package"],
+	"keywords": [
+		"pi-package"
+	],
 	"license": "MIT",
 	"repository": {
 		"type": "git",

@@ -56,7 +56,16 @@ pi -e ./extensions/guard-mini/index.ts
 /guard seal                    — set seal feature mode (selection menu)
 /guard enforcement             — set enforcement (selection menu)
 /guard unseal                  — lift the git seal (the only way in v1)
+/guard unseal-session           — session-local seal bypass: disables the seal for this
+                                 session only; also lifts an active seal. No config change.
+/guard seal-session             — restore default sealing behaviour for this session
 ```
+
+The session bypass is stored as a session entry (survives `/resume`), never
+in the config file; other sessions are unaffected. While active, the
+footer seal flag shows `seal*` (e.g. `prompt+think+seal*` / `all` becomes
+`prompt+think+seal*`), and `/guard` status annotates the seal mode/state.
+
 
 ## Configuration
 
@@ -130,6 +139,10 @@ tool commands, including compound commands (quote-aware splitting on
   `SEAL_REFUSAL_TEXT`; read/search tools and read-only git always pass.
 - Seal state persists in the session (`pi.appendEntry`) and survives
   reload/resume. Only `/guard unseal` lifts it.
+- Session-local bypass: `/guard unseal-session` disables the seal for the
+  current session without touching the config (and lifts an active seal);
+  `/guard seal-session` restores the default. The bypass itself persists in
+  the session and survives reload/resume.
 
 Known coverage limits (by design, not bugs): indirect execution
 (python/scripts), multi-repo `-C` edge cases, non-git shell mutations
@@ -160,7 +173,11 @@ archives plus synthetic grounding/role-marker/near-miss cases.
    `awaiting-push` (footer + `/guard`); a following edit/write or
    `git commit` is refused with the seal reason; one `git push` passes →
    `pushed`; further mutations refused; `/guard unseal` clears.
-4. Prompt section: ask the model to quote its guard-mini system-prompt
+4. `/guard unseal-session` in a sealed session lifts the seal and shows
+   `seal*` in the footer; edits/commits pass and re-seal does not happen;
+   `/guard seal-session` restores enforcement; after `/resume` the bypass
+   (or its absence) is restored from the session entries.
+5. Prompt section: ask the model to quote its guard-mini system-prompt
    section, or inspect `ctx.getSystemPrompt()` via a debug extension.
 
 **Not yet e2e-tested:** the thinking-guard steering path against a real
