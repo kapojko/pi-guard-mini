@@ -91,13 +91,13 @@ const SCANNED_CACHE_LIMIT = 16;
  */
 const STATUS_PREFIX = "🛡\uFE0F ";
 /**
- * Same shield in yellow: marks the session-local seal bypass.
- * The footer renders extension status strings raw (ANSI passes through,
- * visibleWidth ignores the escapes), so a bare SGR pair is safe. Note that
- * some terminals ignore text color for full-color emoji glyphs — the label
- * asterisk (seal* / all*) remains the reliable signal.
+ * SGR pair for the bypassed flag text (yellow). The footer renders extension
+ * status strings raw (ANSI passes through, visibleWidth ignores the
+ * escapes), so a bare pair is safe. The shield emoji itself can't be
+ * recolored — terminals let the color emoji font own that color and ignore
+ * ANSI foreground for such glyphs — so only the label is colored.
  */
-const STATUS_PREFIX_BYPASS = "\u001b[33m🛡\uFE0F\u001b[0m ";
+const BYPASS_COLOR = (text: string): string => "\u001b[33m" + text + "\u001b[0m";
 /**
  * Footer status key. The footer sorts extension statuses alphabetically by
  * key, so the key must outrank the other installed statuses:
@@ -202,9 +202,10 @@ export default function guardMini(pi: ExtensionAPI): void {
 			return;
 		}
 		// "all" would swallow the `*` marker, so keep the flag list when bypassed.
+		const bypassed = flags.includes("seal*");
 		const body =
-			flags.length === 3 && !sessionUnsealed ? "all" : flags.filter((f): f is string => typeof f === "string").join("+");
-		let text = `${flags.includes("seal*") ? STATUS_PREFIX_BYPASS : STATUS_PREFIX}${body}`;
+			flags.length === 3 && !bypassed ? "all" : flags.filter((f): f is string => typeof f === "string").join("+");
+		let text = `${STATUS_PREFIX}${bypassed ? BYPASS_COLOR(body) : body}`;
 		if (seal !== "unsealed") text += ` · ${seal}`;
 		ctx.ui.setStatus(STATUS_KEY, text);
 	}
